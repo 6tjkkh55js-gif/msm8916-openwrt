@@ -114,6 +114,19 @@ echo "== [g90s] 4/5 sync NEW Kconfig symbols with olddefconfig =="
 GENERIC="$OW/target/linux/generic/config-6.12"
 cat "$GENERIC" "$KCONFIG" > "$KDIR/.config"
 make -C "$KDIR" ARCH=arm64 olddefconfig
+
+# Diagnose and recover if DRM_MSM was silently dropped by dependency resolution
+if ! grep -q '^CONFIG_DRM_MSM=y$' "$KDIR/.config"; then
+  echo "== [g90s] WARN: DRM_MSM dropped by olddefconfig; diagnosing =="
+  grep -E '^CONFIG_(DRM|ARCH_QCOM|COMMON_CLK|IOMMU_SUPPORT|PM|QCOM_SCM|QCOM_AOSS_QMP|QCOM_OCMEM|QCOM_LLCC|QCOM_COMMAND_DB|QCOM_MDT_LOADER|IOMMU_IO_PGTABLE|RESET_CONTROLLER|REGULATOR|OF|SYSFS|DEBUG_FS)=' "$KDIR/.config" | head -40
+  echo "== [g90s] msm/Kconfig depends =="
+  grep -n 'depends on' "$KDIR/drivers/gpu/drm/msm/Kconfig" | head -15
+  # Force-set DRM_MSM and retry olddefconfig; OpenWrt sometimes needs the
+  # symbol set on the final .config pass to survive generic/target overrides.
+  "$KDIR/scripts/config" --file "$KDIR/.config" --set-val CONFIG_DRM_MSM y
+  make -C "$KDIR" ARCH=arm64 olddefconfig
+  echo "== [g90s] after forced retry: $(grep -E '^CONFIG_DRM_MSM' "$KDIR/.config" || echo MISSING) =="
+fi
 python3 - "$KCONFIG" "$GENERIC" "$KDIR/.config" "$KDIR" <<'PYEOF'
 import sys, os, re
 dst, gen, kcfg, kdir = sys.argv[1:5]
@@ -146,6 +159,16 @@ for n, v in d.items():
 for n, v in k.items():
     if n not in g and n in syms:
         merged[n] = v
+# Keep required G90S display/touch symbols enabled in the target config even
+# if olddefconfig dropped them, so the real build sees our intent.
+for n in ["CONFIG_DRM", "CONFIG_DRM_MSM", "CONFIG_DRM_MSM_MDP5",
+          "CONFIG_DRM_MSM_DSI", "CONFIG_DRM_MSM_DSI_28NM_PHY",
+          "CONFIG_DRM_MIPI_DSI", "CONFIG_DRM_PANEL", "CONFIG_DRM_KMS_HELPER",
+          "CONFIG_DRM_FBDEV_EMULATION", "CONFIG_DRM_PANEL_BOE_HYDE_READBOY",
+          "CONFIG_BACKLIGHT_PWM", "CONFIG_BACKLIGHT_CLASS_DEVICE",
+          "CONFIG_INPUT_TOUCHSCREEN", "CONFIG_TOUCHSCREEN_GOODIX"]:
+    if n in syms:
+        merged[n] = n + "=y"
 open(dst, 'w').write('\n'.join(merged[n] for n in sorted(merged)) + '\n')
 print('synced kernel config symbols:', len(merged))
 PYEOF
