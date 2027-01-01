@@ -48,6 +48,7 @@ open(p,"w").write("\n".join(lines)+"\n")
 PYEOF
 
 echo "== [g90s] 2/3 panel driver =="
+mkdir -p "$OW/drivers/gpu/drm/panel"
 cp "$HERE/driver/panel-boe-hyde-readboy.c" "$OW/drivers/gpu/drm/panel/"
 grep -q "DRM_PANEL_BOE_HYDE_READBOY" "$OW/drivers/gpu/drm/panel/Kconfig" || cat >> "$OW/drivers/gpu/drm/panel/Kconfig" <<'EOF'
 
@@ -64,6 +65,7 @@ grep -q "panel-boe-hyde-readboy" "$OW/drivers/gpu/drm/panel/Makefile" || \
   echo 'obj-$(CONFIG_DRM_PANEL_BOE_HYDE_READBOY) += panel-boe-hyde-readboy.o' >> "$OW/drivers/gpu/drm/panel/Makefile"
 
 echo "== [g90s] 3/3 board DTS + device profile =="
+mkdir -p "$OW/arch/arm64/boot/dts/qcom"
 cp "$HERE/dts/msm8916-g90s.dts" "$OW/arch/arm64/boot/dts/qcom/"
 grep -q "msm8916-g90s.dtb" "$OW/arch/arm64/boot/dts/qcom/Makefile" || \
   echo 'dtb-$(CONFIG_ARCH_QCOM) += msm8916-g90s.dtb' >> "$OW/arch/arm64/boot/dts/qcom/Makefile"
