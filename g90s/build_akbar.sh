@@ -45,8 +45,10 @@ if grep -q 'pm8916_l15:' "$DDIR/msm8916-pm8916.dtsi" 2>/dev/null; then
   echo "== [g90s] using msm8916-pm8916.dtsi for PMIC LDO labels =="
 else
   echo "== [g90s] WARN: pm8916_l15 label not found; dropping panel/touch supply phandles =="
-  sed -i '/vdd-supply = <&pm8916_l15>;/d; /vddio-supply = <&pm8916_l6>;/d; \
-          /AVDD-supply = <&pm8916_l14>;/d; /DVDD-supply = <&pm8916_l6>;/d' "$DTS"
+  sed -i -e '/vdd-supply = <&pm8916_l15>;/d' \
+         -e '/vddio-supply = <&pm8916_l6>;/d' \
+         -e '/AVDD-supply = <&pm8916_l14>;/d' \
+         -e '/DVDD-supply = <&pm8916_l6>;/d' "$DTS"
 fi
 grep -q "msm8916-g90s.dtb" "$DDIR/Makefile" || \
   echo 'dtb-$(CONFIG_ARCH_QCOM) += msm8916-g90s.dtb' >> "$DDIR/Makefile"
