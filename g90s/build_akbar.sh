@@ -25,7 +25,6 @@ config DRM_PANEL_BOE_HYDE_READBOY
 	depends on DRM_MIPI_DSI
 	depends on OF
 	select DRM_KMS_HELPER
-	select BACKLIGHT_CLASS_DEVICE
 	help
 	  MIPI-DSI panel for the Readboy G90S tablet (MSM8916).
 EOF
@@ -64,7 +63,7 @@ for root, dirs, files in os.walk(kdir):
         if f == 'Kconfig' or f.endswith('.Kconfig'):
             try:
                 for line in open(os.path.join(root, f), errors='replace'):
-                    m = re.match(r'^\s*config\s+([A-Z0-9_]+)', line)
+                    m = re.match(r'^\s*(?:menu)?config\s+([A-Z0-9_]+)', line)
                     if m:
                         syms.add('CONFIG_' + m.group(1))
             except OSError:
@@ -131,7 +130,7 @@ for root, dirs, files in os.walk(kdir):
         if f == 'Kconfig' or f.endswith('.Kconfig'):
             try:
                 for line in open(os.path.join(root, f), errors='replace'):
-                    m = re.match(r'^\s*config\s+([A-Z0-9_]+)', line)
+                    m = re.match(r'^\s*(?:menu)?config\s+([A-Z0-9_]+)', line)
                     if m:
                         syms.add('CONFIG_' + m.group(1))
             except OSError:
