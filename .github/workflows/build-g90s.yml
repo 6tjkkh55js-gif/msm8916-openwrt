@@ -38,11 +38,6 @@ jobs:
         chmod +x scripts/openwrt-prepare.sh
         ./scripts/openwrt-prepare.sh --version v25.12.7 openwrt
 
-    - name: Apply G90S display/touch patch
-      run: |
-        chmod +x g90s/build_akbar.sh
-        ./g90s/build_akbar.sh openwrt
-
     - name: Configure for G90S
       run: |
         cd openwrt
@@ -59,6 +54,16 @@ jobs:
         cd openwrt
         make download -j8 || make download -j1
         find dl -size -1024c -exec rm -f {} \; || true
+
+    - name: Unpack kernel source
+      run: |
+        cd openwrt
+        make target/linux/prepare V=s
+
+    - name: Apply G90S display/touch patch
+      run: |
+        chmod +x g90s/build_akbar.sh
+        ./g90s/build_akbar.sh openwrt
 
     - name: Build firmware
       run: |
