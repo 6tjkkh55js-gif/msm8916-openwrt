@@ -63,7 +63,7 @@ jobs:
     - name: Apply G90S display/touch patch
       run: |
         chmod +x g90s/build_akbar.sh
-        ./g90s/build_akbar.sh openwrt
+        bash g90s/build_akbar.sh openwrt
 
     - name: Build firmware
       run: |
