@@ -118,8 +118,20 @@ CONFIG_DRM_PANEL CONFIG_DRM_KMS_HELPER CONFIG_DRM_FBDEV_EMULATION \
 CONFIG_DRM_PANEL_BOE_HYDE_READBOY CONFIG_BACKLIGHT_PWM \
 CONFIG_BACKLIGHT_CLASS_DEVICE CONFIG_INPUT_TOUCHSCREEN CONFIG_TOUCHSCREEN_GOODIX"
 
-# Pass 1: exactly reproduce OpenWrt's kernel config merge.
-cat "$GENERIC" "$KCONFIG" > "$KDIR/.config"
+# OpenWrt's LINUX_KCONFIG_LIST ends with $(TOPDIR)/env/kernel-config, merged via
+# scripts/kconfig.pl with later files overriding earlier ones. Writing the
+# required symbols there makes them the final override layer of the real build,
+# and '.config.override' (m+ mode) can never downgrade a 'y' back to 'm'/'n'.
+ENVCONFIG="$OW/env/kernel-config"
+mkdir -p "$OW/env"
+for s in $REQUIRED; do echo "$s=y"; done > "$ENVCONFIG"
+echo "== [g90s] wrote $ENVCONFIG =="
+cat "$ENVCONFIG"
+
+# Pass 1: reproduce OpenWrt's LINUX_CONF_CMD merge (kconfig.pl + + generic target env)
+OW_MERGE="$OW/scripts/kconfig.pl + + $GENERIC $KCONFIG $ENVCONFIG"
+$OW_MERGE > "$KDIR/.config.set"
+cp "$KDIR/.config.set" "$KDIR/.config"
 make -C "$KDIR" ARCH=arm64 olddefconfig
 echo "== [g90s] pass1 required symbols =="
 for s in $REQUIRED; do grep -E "^$s(=| )" "$KDIR/.config" || echo "$s MISSING"; done
@@ -189,8 +201,9 @@ open(dst, 'w').write('\n'.join(merged[n] for n in sorted(merged)) + '\n')
 print('synced kernel config symbols:', len(merged))
 PYEOF
 
-# Pass 3: verify the exact generic+target merge that OpenWrt will perform.
-cat "$GENERIC" "$KCONFIG" > "$KDIR/.config"
+# Pass 3: verify the exact OpenWrt kernel config merge (with env/kernel-config).
+$OW_MERGE > "$KDIR/.config.set"
+cp "$KDIR/.config.set" "$KDIR/.config"
 make -C "$KDIR" ARCH=arm64 olddefconfig 2>/dev/null
 echo "== [g90s] pass3 (final merge) required symbols =="
 for s in $REQUIRED; do grep -E "^$s(=| )" "$KDIR/.config" || echo "$s MISSING"; done
