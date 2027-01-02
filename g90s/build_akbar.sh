@@ -89,7 +89,10 @@ opts = [
 lines = open(p, errors='replace').read().splitlines()
 def setopt(key, val):
     global lines
-    want = f"{key}={val}"
+    if val == "n":
+        want = f"# {key} is not set"
+    else:
+        want = f"{key}={val}"
     new, found = [], False
     for l in lines:
         if l == want:
@@ -110,7 +113,7 @@ for k, v in opts:
 open(p, "w").write("\n".join(lines) + "\n")
 PYEOF
 
-echo "== [g90s] 4/5 sync NEW Kconfig symbols with olddefconfig =="
+echo "== [g90s] 4/5 quick config + DTB compile check =="
 GENERIC="$OW/target/linux/generic/config-6.12"
 REQUIRED="CONFIG_DRM CONFIG_DRM_MSM CONFIG_DRM_MSM_MDP5 CONFIG_DRM_MSM_MDSS \
 CONFIG_DRM_MSM_DSI CONFIG_DRM_MSM_DSI_28NM_PHY CONFIG_DRM_MIPI_DSI \
@@ -118,101 +121,19 @@ CONFIG_DRM_PANEL CONFIG_DRM_KMS_HELPER CONFIG_DRM_FBDEV_EMULATION \
 CONFIG_DRM_PANEL_BOE_HYDE_READBOY CONFIG_BACKLIGHT_PWM \
 CONFIG_BACKLIGHT_CLASS_DEVICE CONFIG_INPUT_TOUCHSCREEN CONFIG_TOUCHSCREEN_GOODIX"
 
-# OpenWrt's LINUX_KCONFIG_LIST ends with $(TOPDIR)/env/kernel-config, merged via
-# scripts/kconfig.pl with later files overriding earlier ones. Writing the
-# required symbols there makes them the final override layer of the real build,
-# and '.config.override' (m+ mode) can never downgrade a 'y' back to 'm'/'n'.
-ENVCONFIG="$OW/env/kernel-config"
-mkdir -p "$OW/env"
-for s in $REQUIRED; do echo "$s=y"; done > "$ENVCONFIG"
-echo "== [g90s] wrote $ENVCONFIG =="
-cat "$ENVCONFIG"
+# Final config resolution is done by the workflow with the real cross compiler
+# (`make target/linux/oldconfig`), which writes the resolved diff back into this
+# target config. Drop any stale override so the build merge matches that state.
+rm -f "$OW/env/kernel-config"
 
-# Pass 1: reproduce OpenWrt's LINUX_CONF_CMD merge (kconfig.pl + + generic target env)
-OW_MERGE="$OW/scripts/kconfig.pl + + $GENERIC $KCONFIG $ENVCONFIG"
-$OW_MERGE > "$KDIR/.config.set"
-cp "$KDIR/.config.set" "$KDIR/.config"
+# Throwaway generic+target merge only to syntax-check the board DTB here.
+"$OW/scripts/kconfig.pl" + "$GENERIC" "$KCONFIG" > "$KDIR/.config"
 make -C "$KDIR" ARCH=arm64 olddefconfig
-echo "== [g90s] pass1 required symbols =="
-for s in $REQUIRED; do grep -E "^$s(=| )" "$KDIR/.config" || echo "$s MISSING"; done
-
-# Pass 2: force all required symbols on the resolved .config, then re-run
-# olddefconfig. A freshly merged generic+target config can resolve MSM/DRM
-# dependencies in two passes, dropping downstream panel symbols on pass 1.
-for s in $REQUIRED; do "$KDIR/scripts/config" --file "$KDIR/.config" --set-val "$s" y; done
-make -C "$KDIR" ARCH=arm64 olddefconfig
-echo "== [g90s] pass2 required symbols =="
-for s in $REQUIRED; do grep -E "^$s(=| )" "$KDIR/.config" || echo "$s MISSING"; done
-
-# Fold the resolved display/QCOM symbol values back into the OpenWrt target
-# config. OpenWrt re-merges generic + target config at real kernel build time,
-# so the target config itself must reproduce the working state.
-python3 - "$KCONFIG" "$GENERIC" "$KDIR/.config" "$KDIR" <<'PYEOF'
-import sys, os, re
-dst, gen, kcfg, kdir = sys.argv[1:5]
-def names(p):
-    s = {}
-    for l in open(p, errors='replace'):
-        line = l.strip()
-        m = re.match(r'^(?:#\s*)?(CONFIG_[A-Z0-9_]+)\b', line)
-        if m:
-            s[m.group(1)] = line
-    return s
-syms = set()
-for root, dirs, files in os.walk(kdir):
-    for f in files:
-        if f == 'Kconfig' or f.endswith('.Kconfig'):
-            try:
-                for line in open(os.path.join(root, f), errors='replace'):
-                    m = re.match(r'^\s*(?:menu)?config\s+([A-Z0-9_]+)', line)
-                    if m:
-                        syms.add('CONFIG_' + m.group(1))
-            except OSError:
-                pass
-g, d, k = names(gen), names(dst), names(kcfg)
-merged = {}
-for n, v in d.items():
-    if n in k:
-        merged[n] = k[n]           # let olddefconfig resolve dependencies
-    elif n in g:
-        merged[n] = v              # keep old generic-derived value
-for n, v in k.items():
-    if n not in g and n in syms:
-        merged[n] = v
-# Replace display/QCOM-related symbols with the resolved pass2 values.
-prefixes = ("CONFIG_DRM", "CONFIG_QCOM", "CONFIG_BACKLIGHT",
-            "CONFIG_INPUT_TOUCHSCREEN", "CONFIG_TOUCHSCREEN",
-            "CONFIG_IOMMU", "CONFIG_OF_", "CONFIG_MIPI", "CONFIG_PHY",
-            "CONFIG_RESET", "CONFIG_REGULATOR")
-for n, v in k.items():
-    if n.startswith(prefixes) and n in syms:
-        merged[n] = v
-required = ["CONFIG_DRM", "CONFIG_DRM_MSM", "CONFIG_DRM_MSM_MDP5",
-            "CONFIG_DRM_MSM_MDSS", "CONFIG_DRM_MSM_DSI",
-            "CONFIG_DRM_MSM_DSI_28NM_PHY", "CONFIG_DRM_MIPI_DSI",
-            "CONFIG_DRM_PANEL", "CONFIG_DRM_KMS_HELPER",
-            "CONFIG_DRM_FBDEV_EMULATION", "CONFIG_DRM_PANEL_BOE_HYDE_READBOY",
-            "CONFIG_BACKLIGHT_PWM", "CONFIG_BACKLIGHT_CLASS_DEVICE",
-            "CONFIG_INPUT_TOUCHSCREEN", "CONFIG_TOUCHSCREEN_GOODIX"]
-for n in required:
-    if n in syms:
-        merged[n] = n + "=y"
-open(dst, 'w').write('\n'.join(merged[n] for n in sorted(merged)) + '\n')
-print('synced kernel config symbols:', len(merged))
-PYEOF
-
-# Pass 3: verify the exact OpenWrt kernel config merge (with env/kernel-config).
-$OW_MERGE > "$KDIR/.config.set"
-cp "$KDIR/.config.set" "$KDIR/.config"
-make -C "$KDIR" ARCH=arm64 olddefconfig 2>/dev/null
-echo "== [g90s] pass3 (final merge) required symbols =="
-for s in $REQUIRED; do grep -E "^$s(=| )" "$KDIR/.config" || echo "$s MISSING"; done
+echo "== [g90s] quick check required symbols =="
 for s in $REQUIRED; do
   grep -q "^$s=y$" "$KDIR/.config" || {
-    echo "ERROR: $s=y not enabled after final merge" >&2
-    echo "== [g90s] msm/Kconfig depends ==" >&2
-    grep -n 'depends on' "$KDIR/drivers/gpu/drm/msm/Kconfig" | head -15 >&2
-    grep -n 'depends on\|select' "$KDIR/drivers/gpu/drm/panel/Kconfig" | tail -20 >&2
+    echo "ERROR: $s=y not enabled in quick config check" >&2
+    grep -E "^$s(=| |\$)" "$KDIR/.config" >&2 || true
     exit 1
   }
 done
@@ -227,18 +148,23 @@ if ! grep -q "Device/readboy-g90s" "$MKSPEC"; then
   cat >> "$MKSPEC" <<'EOF'
 
 define Device/readboy-g90s
-  $(Device/msm8916)
-  DEVICE_VENDOR := Readboy
-  DEVICE_MODEL := G90S
-  DEVICE_DTS := msm8916-g90s
-  SUPPORTED_DEVICES := readboy,g90s
-  FILESYSTEMS := squashfs
-  DEVICE_PACKAGES := wpad-basic-mbedtls rmtfs uci-usb-gadget \
-                     block-mount f2fs-tools msm-firmware-dumper
+	$(Device/msm8916)
+	DEVICE_VENDOR := Readboy
+	DEVICE_MODEL := G90S
+	DEVICE_DTS := msm8916-g90s
+	SUPPORTED_DEVICES := readboy,g90s
+	FILESYSTEMS := squashfs
+	DEVICE_PACKAGES := msm89xx-scripts wpad-basic-wolfssl rmtfs uci-usb-gadget \
+		block-mount f2fs-tools msm-firmware-dumper
 endef
 TARGET_DEVICES += readboy-g90s
 EOF
   echo "added device readboy-g90s"
+fi
+# The shared extlinux bootfs only ships DTBs listed in STICK_BOOT_DTS; include ours.
+if grep -q '^STICK_BOOT_DTS :=' "$MKSPEC" && ! grep -qE '^STICK_BOOT_DTS :=.*msm8916-g90s' "$MKSPEC"; then
+  sed -i 's/^\(STICK_BOOT_DTS := .*\)$/\1 msm8916-g90s/' "$MKSPEC"
+  echo "added msm8916-g90s to STICK_BOOT_DTS"
 fi
 
 echo "== [g90s] WiFi left to akbar's built-in WCN3620 patches =="
