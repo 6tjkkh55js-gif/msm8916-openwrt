@@ -77,6 +77,16 @@ jobs:
       run: |
         cd openwrt
         make -j$(nproc) || make -j1 V=s
+        KDIR="$(find build_dir -maxdepth 5 -type d -name 'linux-6.12.*' ! -path '*/staging_dir/*' | head -1)"
+        echo "== [g90s] final kernel config check =="
+        for s in CONFIG_DRM CONFIG_DRM_MSM CONFIG_DRM_MSM_MDP5 CONFIG_DRM_MSM_MDSS \
+                 CONFIG_DRM_MSM_DSI CONFIG_DRM_MSM_DSI_28NM_PHY CONFIG_DRM_MIPI_DSI \
+                 CONFIG_DRM_PANEL CONFIG_DRM_KMS_HELPER CONFIG_DRM_FBDEV_EMULATION \
+                 CONFIG_DRM_PANEL_BOE_HYDE_READBOY CONFIG_BACKLIGHT_PWM \
+                 CONFIG_BACKLIGHT_CLASS_DEVICE CONFIG_INPUT_TOUCHSCREEN \
+                 CONFIG_TOUCHSCREEN_GOODIX; do
+          grep -q "^$s=y$" "$KDIR/.config" || { echo "ERROR: $s=y missing in final kernel config" >&2; exit 1; }
+        done
 
     - name: Collect artifacts
       run: |
