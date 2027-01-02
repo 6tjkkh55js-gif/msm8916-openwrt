@@ -218,7 +218,8 @@ for s in $REQUIRED; do
 done
 
 echo "== [g90s] 5/5 quick DTB compile check =="
-make -C "$KDIR" ARCH=arm64 arch/arm64/boot/dts/qcom/msm8916-g90s.dtb
+# Kernel Makefile already prefixes arch/arm64/boot/dts/ for dtb targets.
+make -C "$KDIR" ARCH=arm64 qcom/msm8916-g90s.dtb
 
 echo "== [g90s] device profile =="
 MKSPEC="$OW/target/linux/msm89xx/image/msm8916.mk"
